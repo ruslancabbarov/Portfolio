@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://portfolio-backend-three-drab.vercel.app/sitemap.xml
