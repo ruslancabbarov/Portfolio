@@ -75,6 +75,7 @@ def debug(token: str = ""):
         "model_in_use": rag.MODEL,
         "candidates": rag.CANDIDATES,
         "dead_models": sorted(rag.DEAD),
+        "discovery": rag.DISCOVERY,
         "documents_total": len(docs),
         "github_documents": len(rag._gh["docs"]),
         "last_error": rag.LAST_ERROR,

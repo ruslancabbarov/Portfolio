@@ -18,14 +18,35 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GITHUB_USER = os.getenv("GITHUB_USER", "ruslancabbarov")
 GH_TTL = 30 * 60  # GitHub siyahısı 30 dəqiqədən bir yenilənir
 
-# Modellər tez-tez ləğv olunur: bir neçə namizəd yoxlanır.
-# Render-də NVIDIA_MODEL = "model1,model2" yazsan, onlar birinci yoxlanır.
+# Başlanğıc namizədlər (ləğv olunubsa, avtomatik kəşf işə düşür).
 DEFAULT_NVIDIA_MODELS = [
-    "mistralai/mistral-large-2-instruct",
-    "google/gemma-4-31b-it",
-    "nvidia/llama-3.1-nemotron-70b-instruct",
-    "google/gemma-3-12b-it",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "meta/muse-glimmer-30b",
+    "mistralai/mistral-large-4-1t-a52b",
+    "nvidia/nemotron-3-super-120b-a12b",
 ]
+
+# Kəşf zamanı yoxlanılacaq modellərdə üstünlük sırası
+PREFER = [
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-bolt-e4b",
+    "deepseek-ai/deepseek-v4.1-flash",
+    "z-ai/glm-5.3-flash",
+    "minimaxai/minimax-m3.1-flash",
+    "meta/muse-glimmer-30b",
+    "poolside/laguna-xs-2.1",
+    "nvidia/nemotron-nano-3-30b-a3b",
+    "mistralai/mistral-large-4-1t-a52b",
+    "nvidia/nemotron-3-super-120b-a12b",
+    "openai/gpt-oss-20b",
+    "moonshotai/kimi-k2.6",
+]
+# Söhbət üçün yararsız modellər (embedding, təhlükəsizlik, görmə, kod və s.)
+EXCLUDE = (
+    "embed", "rerank", "guard", "safety", "reward", "parse", "vision", "-vl", "vila", "neva",
+    "kosmos", "fuyu", "deplot", "clip", "cosmos", "code", "retriev", "translate", "detect",
+    "calibration", "reasoning", "omni", "ising", "palmyra-med", "palmyra-fin",
+)
 
 
 def nvidia_candidates() -> list[str]:
@@ -192,8 +213,6 @@ def github_docs() -> list[dict]:
     return _gh["docs"]
 
 
-threading.Thread(target=github_docs, daemon=True).start()  # serveri bloklamadan isti başlanğıc
-
 _index = {"sig": None, "docs": [], "vec": None, "mat": None}
 
 
@@ -256,25 +275,115 @@ NO_INFO = ("Bu barədə dəqiq məlumatım yoxdur. Mən Ruslanın təhsili, layi
 NOINFO_RE = re.compile(r"melumat\w*\s+yoxdur|dont have|don't have|do not have")
 
 
+def is_project_doc(d: dict) -> bool:
+    t = norm(d["title"])
+    return "layihe" in t or "project" in t
+
+
 def fallback_answer(query: str):
-    """Qaytarır: (cavab mətni, mənbələr). Əlaqəsiz sənədləri göstərmir."""
+    """Qaytarır: (cavab mətni, mənbələr). LLM işləməyəndə son çıxış yolu."""
     n = norm(query)
-    if re.search(r"\b(butun|hamisi|hamisini|all|every|siyahi|list)\b", n) and re.search(r"layihe|project", n):
-        docs, _, _ = current_index()
-        items = [d for d in docs if "layihe" in norm(d["title"]) or "project" in norm(d["title"])]
+    docs, _, _ = current_index()
+
+    if re.search(r"layihe|project", n):
+        scored = [(d, s) for d, s in retrieve_scored(query, top_k=len(docs)) if is_project_doc(d)]
+        if not scored:
+            return NO_INFO, []
+        best = scored[0][1]
+        wants_all = re.search(r"\b(butun|hamisi|hamisini|all|every|siyahi|list)\b", n) or best < 0.25
+        if wants_all:
+            items = [d for d, _ in scored]
+        else:
+            items = [d for d, s in scored if s >= max(0.15, best * 0.6)]
     else:
         scored = retrieve_scored(query, top_k=3)
         if not scored or scored[0][1] < 0.15:
             return NO_INFO, []
         best = scored[0][1]
         items = [d for d, s in scored if s >= max(0.12, best * 0.6)]
+
     if not items:
         return NO_INFO, []
     text = "\n\n".join(f"• {d['title']}: {d['text']}" for d in items)
     return text, [{"title": d["title"], "url": d.get("url")} for d in items]
 
 
-# ---------- LLM: axın + model ləğv olunsa növbətiyə keçid ----------
+# ---------- LLM modelləri: işləyənləri avtomatik tap ----------
+_disc_lock = threading.Lock()
+DISCOVERY = {"t": 0.0, "state": "idle", "tested": 0, "working": []}
+
+
+def list_chat_models() -> list[str]:
+    ids = [m.id for m in client.models.list().data]
+    ids = [i for i in ids if not any(x in i.lower() for x in EXCLUDE)]
+    first = [p for p in PREFER if p in ids]
+    rest = [i for i in ids if i not in first]
+    rest.sort(key=lambda i: 0 if re.search(r"instruct|-it$|chat", i) else 1)
+    return first + rest
+
+
+def probe(model: str, max_tokens: int) -> bool:
+    r = client.with_options(timeout=20).chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": "Reply with the single word OK."}],
+        max_tokens=max_tokens,
+        temperature=0,
+    )
+    return bool((r.choices[0].message.content or "").strip())
+
+
+def discover_models(min_gap: int = 120, want: int = 3, budget: int = 70):
+    """Siyahıdakı modelləri kiçik sorğu ilə yoxlayır, işləyənləri CANDIDATES-ə yazır."""
+    global CANDIDATES, MODEL, LAST_ERROR
+    if PROVIDER != "nvidia" or client is None:
+        return
+    with _disc_lock:
+        if DISCOVERY["t"] and time.time() - DISCOVERY["t"] < min_gap:
+            return
+        DISCOVERY.update(state="running", tested=0, working=[])
+        deadline = time.time() + budget
+        try:
+            ids = list_chat_models()
+        except Exception as e:
+            LAST_ERROR = f"model list failed: {type(e).__name__} {str(e)[:150]}"
+            DISCOVERY.update(state="failed", t=time.time())
+            return
+
+        found, empty = [], []
+        for m in ids:                                   # 1-ci keçid: qısa test
+            if time.time() > deadline or len(found) >= want:
+                break
+            DISCOVERY["tested"] += 1
+            try:
+                if probe(m, 32):
+                    found.append(m)
+                else:
+                    empty.append(m)
+            except Exception as e:
+                if getattr(e, "status_code", None) == 429:
+                    break
+        if not found:                                   # 2-ci keçid: "düşünən" modellər
+            for m in empty:
+                if time.time() > deadline or len(found) >= want:
+                    break
+                DISCOVERY["tested"] += 1
+                try:
+                    if probe(m, 400):
+                        found.append(m)
+                except Exception:
+                    pass
+
+        if found:
+            CANDIDATES = found
+            DEAD.clear()
+            MODEL = found[0]
+            LAST_ERROR = None
+            DISCOVERY.update(state="done", working=found, t=time.time())
+        else:
+            LAST_ERROR = "No working NVIDIA chat model found"
+            DISCOVERY.update(state="none", t=time.time())
+
+
 def merge_system(messages: list[dict]) -> list[dict]:
     """Bəzi modellər 'system' rolunu qəbul etmir: onu ilk user mesajına birləşdirir."""
     sys_text = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
@@ -321,9 +430,16 @@ class ThinkFilter:
         return out
 
 
-def stream_llm(messages: list[dict]):
+def all_dead() -> bool:
+    return not any(m not in DEAD for m in CANDIDATES)
+
+
+def stream_llm(messages: list[dict], _retry: bool = True):
     global MODEL, LAST_ERROR
-    for m in CANDIDATES:
+    if PROVIDER == "nvidia" and all_dead():
+        discover_models()
+
+    for m in list(CANDIDATES):
         if m in DEAD:
             continue
         for attempt in (0, 1):
@@ -332,7 +448,7 @@ def stream_llm(messages: list[dict]):
             flt = ThinkFilter()
             try:
                 stream = client.chat.completions.create(
-                    model=m, messages=msgs, temperature=0.3, max_tokens=700, stream=True
+                    model=m, messages=msgs, temperature=0.3, max_tokens=900, stream=True
                 )
                 for chunk in stream:
                     if not chunk.choices:
@@ -365,6 +481,12 @@ def stream_llm(messages: list[dict]):
                         continue                # system mesajını birləşdirib yenidən cəhd et
                     break
                 return                          # 401, 429, 5xx: modeli dəyişmək kömək etməz
+
+    # Hamısı ləğv olunubsa, siyahını yenidən kəşf edib bir dəfə təkrar yoxla
+    if _retry and PROVIDER == "nvidia" and all_dead():
+        discover_models()
+        if not all_dead():
+            yield from stream_llm(messages, _retry=False)
 
 
 def find_sources(query: str) -> list[dict]:
@@ -414,3 +536,8 @@ def chat_events(query: str, history: list | None = None):
     if answer == NO_INFO or NOINFO_RE.search(norm(answer)):
         sources = []
     yield {"done": True, "sources": sources}
+
+
+# Serverin başlanğıcında arxa planda: GitHub siyahısı + işləyən modellərin kəşfi
+threading.Thread(target=github_docs, daemon=True).start()
+threading.Thread(target=discover_models, daemon=True).start()
