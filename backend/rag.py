@@ -210,13 +210,17 @@ def current_index():
     return _index["docs"], _index["vec"], _index["mat"]
 
 
-def retrieve(query: str, top_k: int = 3, min_score: float = 0.06) -> list[dict]:
+def retrieve_scored(query: str, top_k: int = 3) -> list[tuple[dict, float]]:
     docs, vec, mat = current_index()
     if vec is None:
         return []
     scores = cosine_similarity(vec.transform([norm(query)]), mat).ravel()
     ranked = scores.argsort()[::-1][:top_k]
-    return [docs[i] for i in ranked if scores[i] >= min_score]
+    return [(docs[i], float(scores[i])) for i in ranked]
+
+
+def retrieve(query: str, top_k: int = 3, min_score: float = 0.06) -> list[dict]:
+    return [d for d, s in retrieve_scored(query, top_k) if s >= min_score]
 
 
 # ---------- small talk (LLM olmadan da işləyir) ----------
@@ -252,16 +256,22 @@ NO_INFO = ("Bu barədə dəqiq məlumatım yoxdur. Mən Ruslanın təhsili, layi
 NOINFO_RE = re.compile(r"melumat\w*\s+yoxdur|dont have|don't have|do not have")
 
 
-def fallback_answer(query: str) -> str:
+def fallback_answer(query: str):
+    """Qaytarır: (cavab mətni, mənbələr). Əlaqəsiz sənədləri göstərmir."""
     n = norm(query)
     if re.search(r"\b(butun|hamisi|hamisini|all|every|siyahi|list)\b", n) and re.search(r"layihe|project", n):
         docs, _, _ = current_index()
         items = [d for d in docs if "layihe" in norm(d["title"]) or "project" in norm(d["title"])]
     else:
-        items = retrieve(query, top_k=4, min_score=0.05)
+        scored = retrieve_scored(query, top_k=3)
+        if not scored or scored[0][1] < 0.15:
+            return NO_INFO, []
+        best = scored[0][1]
+        items = [d for d, s in scored if s >= max(0.12, best * 0.6)]
     if not items:
-        return NO_INFO
-    return "\n\n".join(f"• {d['title']}: {d['text']}" for d in items)
+        return NO_INFO, []
+    text = "\n\n".join(f"• {d['title']}: {d['text']}" for d in items)
+    return text, [{"title": d["title"], "url": d.get("url")} for d in items]
 
 
 # ---------- LLM: axın + model ləğv olunsa növbətiyə keçid ----------
@@ -397,7 +407,8 @@ def chat_events(query: str, history: list | None = None):
         LAST_ERROR = "No API key set (NVIDIA_API_KEY or OPENAI_API_KEY)"
 
     if not answer:
-        answer = scrub(fallback_answer(query))
+        answer, sources = fallback_answer(query)
+        answer = scrub(answer)
         yield {"t": answer}
 
     if answer == NO_INFO or NOINFO_RE.search(norm(answer)):
