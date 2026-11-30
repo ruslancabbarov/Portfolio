@@ -1,10 +1,12 @@
+import json
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from rag import get_rag_response
+import rag
 
 app = FastAPI(title="Ruslan Portfolio RAG API")
 
@@ -34,32 +36,46 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/debug")
-def debug():
-    import rag
-    return {
-        "provider": rag.PROVIDER,
-        "model_in_use": rag.MODEL,
-        "candidates": rag.CANDIDATES,
-        "dead_models": sorted(rag.DEAD),
-        "documents_loaded": len(rag.DOCS),
-        "last_error": rag.LAST_ERROR,
-    }
+@app.post("/api/chat/stream")
+def chat_stream(req: ChatRequest):
+    history = [t.model_dump() for t in req.history]
 
+    def gen():
+        for ev in rag.chat_events(req.message.strip(), history):
+            yield json.dumps(ev, ensure_ascii=False) + "\n"
 
-@app.get("/debug/models")
-def debug_models():
-    import rag
-    if rag.client is None:
-        return {"error": "no API client configured"}
-    try:
-        ids = sorted(m.id for m in rag.client.models.list().data)
-        return {"count": len(ids), "models": ids}
-    except Exception as e:
-        return {"error": str(e)[:300]}
+    return StreamingResponse(
+        gen(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/chat")
 def chat(req: ChatRequest):
     history = [t.model_dump() for t in req.history]
-    return {"answer": get_rag_response(req.message.strip(), history)}
+    answer, sources = "", []
+    for ev in rag.chat_events(req.message.strip(), history):
+        if "t" in ev:
+            answer += ev["t"]
+        if ev.get("done"):
+            sources = ev.get("sources", [])
+    return {"answer": answer, "sources": sources}
+
+
+# Diaqnostika: yalnız Render-də DEBUG_TOKEN təyin etsən və ?token=... göndərsən işləyir
+@app.get("/debug")
+def debug(token: str = ""):
+    expected = os.getenv("DEBUG_TOKEN")
+    if not expected or token != expected:
+        raise HTTPException(status_code=404)
+    docs, _, _ = rag.current_index()
+    return {
+        "provider": rag.PROVIDER,
+        "model_in_use": rag.MODEL,
+        "candidates": rag.CANDIDATES,
+        "dead_models": sorted(rag.DEAD),
+        "documents_total": len(docs),
+        "github_documents": len(rag._gh["docs"]),
+        "last_error": rag.LAST_ERROR,
+    }

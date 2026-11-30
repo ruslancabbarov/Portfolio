@@ -1,79 +1,105 @@
-const GH_USER = "ruslancabbarov";
-const GH_TOPIC = "portfolio";
-const GH_CACHE_KEY = "gh_repos_v1";
-const GH_CACHE_MS = 30 * 60 * 1000;
+/*
+  Adds every public GitHub repo to the Projects grid automatically.
+  - Curated cards (PROJECTS in index.html) keep their richer text and come first.
+  - New repos appear as cards in the same format: language label, title,
+    description, tags and a GitHub link.
+  - Description = repo "About" text; if empty, the first paragraph of README.md.
+  - Hide a repo: add the GitHub topic "no-portfolio". Forks and archived repos are skipped.
+*/
+(function () {
+  const USER = "ruslancabbarov";
+  const CACHE_KEY = "gh_projects_v2";
+  const TTL = 30 * 60 * 1000;
 
-function ghEscape(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+  const PALETTE = [
+    ["#34d399", "#047857"], ["#22d3ee", "#0e7490"], ["#a78bfa", "#6d28d9"],
+    ["#fbbf24", "#b45309"], ["#38bdf8", "#0369a1"], ["#f472b6", "#be185d"]
+  ];
+  const ICONS = {
+    "Jupyter Notebook": "fa-chart-line", Python: "fa-code", R: "fa-chart-line",
+    JavaScript: "fa-globe", TypeScript: "fa-globe", HTML: "fa-globe", CSS: "fa-globe",
+    SQL: "fa-database"
+  };
 
-function ghCacheGet() {
-  try {
-    const raw = sessionStorage.getItem(GH_CACHE_KEY);
-    if (!raw) return null;
-    const { t, data } = JSON.parse(raw);
-    return Date.now() - t < GH_CACHE_MS ? data : null;
-  } catch { return null; }
-}
+  const esc = s => String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const pretty = name => name.replace(/[-_]+/g, " ").trim();
 
-function ghCacheSet(data) {
-  try {
-    sessionStorage.setItem(GH_CACHE_KEY, JSON.stringify({ t: Date.now(), data }));
-  } catch {}
-}
-
-async function loadGithubProjects() {
-  const box = document.getElementById("githubProjects");
-  if (!box) return;
-
-  try {
-    let repos = ghCacheGet();
-    if (!repos) {
-      const res = await fetch(
-        `https://api.github.com/users/${GH_USER}/repos?per_page=100&sort=updated`
-      );
-      if (!res.ok) throw new Error("GitHub API " + res.status);
-      repos = await res.json();
-      ghCacheSet(repos);
-    }
-
-    const list = repos.filter(
-      (r) => !r.fork && !r.archived && (r.topics || []).includes(GH_TOPIC)
-    );
-
-    if (!list.length) {
-      box.innerHTML = `<p class="text-slate-500 text-sm">Add the "${GH_TOPIC}" topic to a GitHub repo to show it here.</p>`;
-      return;
-    }
-
-    box.innerHTML = list.map((r) => {
-      const tags = (r.topics || [])
-        .filter((t) => t !== GH_TOPIC)
-        .slice(0, 4)
-        .map((t) => `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[11px] font-mono">${ghEscape(t)}</span>`)
-        .join("");
-      return `
-        <a href="${ghEscape(r.html_url)}" target="_blank" rel="noopener"
-           class="glass-card glass-card-hover rounded-2xl p-5 border border-slate-800 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-mono text-emerald-400">${ghEscape(r.language || "Code")}</span>
-              <span class="text-xs text-slate-500"><i class="fa-regular fa-star"></i> ${r.stargazers_count}</span>
-            </div>
-            <h5 class="font-bold text-slate-100 mb-2">${ghEscape(r.name)}</h5>
-            <p class="text-slate-400 text-xs leading-relaxed mb-4">${ghEscape(r.description || "No description yet.")}</p>
-          </div>
-          <div class="flex flex-wrap gap-1.5">${tags}</div>
-        </a>`;
-    }).join("");
-  } catch (err) {
-    console.error(err);
-    box.innerHTML = `<p class="text-slate-500 text-sm">Projects could not be loaded right now. See <a class="text-emerald-400 underline" href="https://github.com/${GH_USER}" target="_blank">GitHub</a>.</p>`;
+  function cacheGet() {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      const { t, data } = JSON.parse(raw);
+      return Date.now() - t < TTL ? data : null;
+    } catch (e) { return null; }
   }
-}
+  function cacheSet(data) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), data })); } catch (e) {}
+  }
 
-document.addEventListener("DOMContentLoaded", loadGithubProjects);
+  async function fetchRepos() {
+    const cached = cacheGet();
+    if (cached) return cached;
+    const res = await fetch(`https://api.github.com/users/${USER}/repos?per_page=100&sort=pushed&type=owner`);
+    if (!res.ok) throw new Error("GitHub API " + res.status);
+    const repos = (await res.json()).map(r => ({
+      name: r.name, description: r.description, language: r.language,
+      topics: r.topics || [], html_url: r.html_url, fork: r.fork, archived: r.archived
+    }));
+    cacheSet(repos);
+    return repos;
+  }
+
+  async function readmeSummary(name) {
+    try {
+      const res = await fetch(`https://raw.githubusercontent.com/${USER}/${name}/HEAD/README.md`);
+      if (!res.ok) return "";
+      const para = [];
+      for (const line of (await res.text()).split("\n")) {
+        const s = line.trim();
+        if (!s) { if (para.length) break; continue; }
+        if (/^(#|!|\[|<|\||```|---|===)/.test(s)) { if (para.length) break; continue; }
+        para.push(s.replace(/[*_`]/g, ""));
+      }
+      const text = para.join(" ");
+      return text.length >= 40 ? text.slice(0, 220) + (text.length > 220 ? "…" : "") : "";
+    } catch (e) { return ""; }
+  }
+
+  async function autoCard(repo, i) {
+    let desc = (repo.description || "").trim();
+    if (!desc) desc = await readmeSummary(repo.name);
+    if (!desc) desc = "No description yet. Add one in the repository’s About section and it will appear here automatically.";
+    const [c, l] = PALETTE[(PROJECTS.length + i) % PALETTE.length];
+    const tags = [...new Set([repo.language, ...repo.topics].filter(Boolean))].slice(0, 5);
+    return {
+      k: esc(repo.language || "Project"),
+      i: ICONS[repo.language] || "fa-folder-open",
+      c, l,
+      t: esc(pretty(repo.name)),
+      d: esc(desc),
+      tags: tags.map(esc),
+      url: repo.html_url,
+      g: repo.name
+    };
+  }
+
+  async function load() {
+    try {
+      const repos = (await fetchRepos()).filter(r =>
+        !r.fork && !r.archived &&
+        r.name.toLowerCase() !== USER &&
+        !r.name.toLowerCase().endsWith(".github.io") &&
+        !r.topics.includes("no-portfolio"));
+
+      const known = new Set(PROJECTS.map(p => p.g.toLowerCase()));
+      const fresh = repos.filter(r => !known.has(r.name.toLowerCase()));
+      const cards = await Promise.all(fresh.map(autoCard));
+      renderProjects([...PROJECTS, ...cards]);
+    } catch (e) {
+      console.warn("GitHub projects not loaded:", e);   // curated cards stay visible
+    }
+  }
+
+  load();
+})();
