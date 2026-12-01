@@ -1,74 +1,75 @@
+
 {
   "chunks": [
     {
-      "title": "Şəxsi Məlumatlar Və Əlaqə",
-      "keywords": "ruslan cabbarov contact email phone github linkedin location",
-      "text": "Name: Ruslan Cabbarov. Title: Model Validation & Credit Risk Analyst (Intern) | Data Scientist. Location: Baku, Azerbaijan. Phone: +994 51 476 70 25. Email: ruslaanc0000@gmail.com. GitHub: https://github.com/ruslancabbarov. LinkedIn: https://linkedin.com/in/ruslan-cabbarov."
+      "title": "Personal Information and Professional Profile",
+      "keywords": "Ruslan Cabbarov business administration student data science credit risk model risk management Baku Azerbaijan contact github linkedin",
+      "text": "Name: Ruslan Cabbarov. Professional Profile: Business Administration student interested in Credit Risk Analytics, Model Risk Management, Data Science, and Business Analytics. Career Goal: To build a career at the intersection of business, finance, statistics, and technology, with a particular focus on credit risk and analytical decision-making. Location: Baku, Azerbaijan. Email: ruslaanc0000@gmail.com. GitHub: https://github.com/ruslancabbarov. LinkedIn: https://linkedin.com/in/ruslan-cabbarov."
     },
     {
-      "title": "Təhsil Haqqında Məlumat",
-      "keywords": "education unec azərbaycan dövlət iqtisad universiteti div academy gpa bachelor",
-      "text": "Education: Bachelor of Business Administration at Azerbaijan State University of Economics (UNEC), Baku, Azerbaijan (Sep 2023 - Present, GPA: 85/100). Completed Data Science Program at Div Academy, Baku, Azerbaijan (Oct 2025 - May 2026)."
+      "title": "Education",
+      "keywords": "education UNEC Azerbaijan State University of Economics Bachelor Business Administration BBA GPA 85 Div Academy Data Science",
+      "text": "Bachelor of Business Administration at Azerbaijan State University of Economics (UNEC), Baku, Azerbaijan (September 2023 - Present). GPA: 85/100. Relevant academic subjects include Statistics, Probability Theory, Linear Algebra, Econometrics, and Information Technology. Completed the Data Science Program at Div Academy (October 2025 - May 2026), covering Python, SQL, Excel, Power BI, applied mathematics, data analysis, and machine learning."
     },
     {
-      "title": "Sertifikatlar Və Proqramlar",
-      "keywords": "certifications ibm data science credly mckinsey forward milli proqram coursera",
-      "text": "Certifications & Programs: IBM Data Science Professional Certificate (Credly Verified Digital Badge), McKinsey Forward Program Participant, Coursera courses via Milli Proqram Initiative."
+      "title": "Certifications and Professional Development",
+      "keywords": "certifications IBM Data Fundamentals Credly Div Academy data science professional development",
+      "text": "Completed the Div Academy Data Science Program with a 50% scholarship awarded after an entrance examination. Holds an IBM Data Fundamentals digital badge verified through Credly. Interested in further professional development in data science, financial analytics, credit risk, and model validation."
     },
     {
-      "title": "Dillər Və Dil Bilikləri",
-      "keywords": "languages azerbaijani english ielts turkish",
-      "text": "Languages: Azerbaijani (Native), English (B2 level, Academic / Technical Reading & Writing), Turkish (B2 level)."
+      "title": "Languages",
+      "keywords": "languages Azerbaijani English Turkish communication",
+      "text": "Azerbaijani: Native. English: C1+ self-assessed proficiency; no IELTS certificate currently held. Turkish: B2."
     },
     {
-      "title": "Model Validation Və Credit Risk Biliyi",
-      "keywords": "model risk validation credit risk pd lgd ead ifrs 9 basel iii shap backtesting calibration",
-      "text": "Model Risk & Validation Skills: Credit risk scoring (PD, LGD, EAD), IFRS 9, Basel III frameworks; validation tests including discrimination, calibration, stability, and backtesting; data quality checks, validation reports, working papers, and SHAP explainability."
+      "title": "Career Interests and Professional Goals",
+      "keywords": "career goals credit risk analytics model risk management data science business analytics financial analytics consulting strategy",
+      "text": "Primary career interests: Credit Risk Analytics, Model Risk Management, Model Validation, Financial Analytics, and Data Science. Interested in applying statistical methods, machine learning, and programming to financial decision-making and risk management. Also interested in the intersection of business strategy, technology, consulting, and analytical problem-solving."
     },
     {
-      "title": "Texniki Bacarıqlar Və Alətlər",
-      "keywords": "python sql postgresql lightgbm xgboost pandas scikit-learn fastapi docker streamlit git",
-      "text": "Technical Skills: Python (Pandas, NumPy, Scikit-learn, LightGBM, XGBoost), SQL (PostgreSQL, Supabase), Statistics, Excel, Git, GitHub, FastAPI, Docker, Streamlit, Jupyter, Matplotlib, Seaborn, Plotly, Windows Task Scheduler, Anaconda."
+      "title": "Credit Risk and Model Validation Knowledge",
+      "keywords": "credit risk model risk model validation PD LGD EAD IFRS 9 Basel III SHAP backtesting calibration discrimination stability",
+      "text": "Knowledge and practical project experience in credit risk scoring, Probability of Default (PD), Loss Given Default (LGD), Exposure at Default (EAD), IFRS 9, and Basel III concepts. Familiar with model validation concepts including discrimination, calibration, stability analysis, backtesting, data quality assessment, and SHAP-based model explainability. Interested in developing expertise in model governance, model risk management, and credit risk analytics."
     },
     {
-      "title": "Generative AI Və LLM Biliyi",
-      "keywords": "gen ai llm rag prompt gemini api telegram bot transformers nlp xlm-roberta",
-      "text": "Gen AI & LLM Skills: Prompt writing, RAG (Retrieval-Augmented Generation), AI agents, Google Gemini API, Telegram Bot API, testing AI models for bias/accuracy, and Transformer NLP (XLM-RoBERTa, TF-IDF)."
+      "title": "Technical Skills and Tools",
+      "keywords": "Python SQL PostgreSQL Supabase Pandas NumPy Scikit-learn LightGBM XGBoost Excel statistics FastAPI Docker Streamlit Git Jupyter",
+      "text": "Programming and Data Analysis: Python, Pandas, NumPy, SQL, Excel, and Jupyter Notebook. Machine Learning: Scikit-learn, LightGBM, XGBoost, Random Forest, Linear and Logistic Regression, feature engineering, and model evaluation. Databases: PostgreSQL, MySQL, and Supabase. Development and Deployment: FastAPI, Streamlit, Docker, Git, GitHub, and Render. Visualization: Matplotlib, Seaborn, and Plotly. Other tools: Power BI, DBeaver, and Anaconda."
     },
     {
-      "title": "Credit Risk Assessment System Layihəsi",
-      "keywords": "project credit risk scoring lightgbm shap fastapi docker supabase render basel iii",
-      "text": "Project - Credit Risk Assessment System: Developed a credit scoring model on 307,511 loan applications achieving AUC-ROC of 0.78 and Gini of 0.56. Engineered 72 features from 406 raw inputs, implemented a 3-tier decision rule and SHAP explainability in line with Basel III. Deployed as a live app using FastAPI, Streamlit, Supabase PostgreSQL, Docker, and Render."
+      "title": "Generative AI, NLP and RAG Knowledge",
+      "keywords": "Generative AI LLM RAG retrieval augmented generation NVIDIA embeddings Gemini API prompt engineering AI agents NLP XLM-RoBERTa TF-IDF",
+      "text": "Practical interest and project experience in Generative AI, Large Language Models, Retrieval-Augmented Generation (RAG), prompt engineering, and AI-powered automation. Familiar with Google Gemini API, NVIDIA API, embedding models, semantic search concepts, and Transformer-based NLP. Previous NLP work includes TF-IDF and XLM-RoBERTa. Currently developing a portfolio assistant using FastAPI, NVIDIA embeddings, Supabase PostgreSQL, and pgvector."
     },
     {
-      "title": "Multilingual Text Classification Layihəsi",
-      "keywords": "project text classification datarace msim xlm-roberta tf-idf nlp",
-      "text": "Project - Multilingual Text Classification (DataRace / MSİM Competition): Built an ensemble of TF-IDF and XLM-RoBERTa for Azerbaijani, Russian, and English texts. Public leaderboard score reached ~0.9166."
+      "title": "Home Credit Risk Assessment Project",
+      "keywords": "project Home Credit Default Risk credit scoring LightGBM machine learning SHAP AUC Gini feature engineering FastAPI Streamlit Supabase Docker",
+      "text": "Project: End-to-End Home Credit Risk Assessment System. Developed a machine learning credit risk model using the Home Credit dataset, which contains approximately 307,511 applications and 406 original features. Performed data preparation and feature engineering, creating 72 engineered features. Used LightGBM for credit risk prediction and SHAP for model explainability. Achieved an AUC-ROC of approximately 0.7808 and Gini coefficient of approximately 0.5617. Implemented a three-tier decision framework for approve, review, and decline decisions. Worked with FastAPI, Streamlit, Supabase PostgreSQL, Docker, and Render for application development and deployment."
     },
     {
-      "title": "Fraud Detection API Layihəsi",
-      "keywords": "project fraud detection xgboost fastapi recall rest api",
-      "text": "Project - Fraud Detection API: Built an XGBoost model with AUC 0.998 and 96% recall via feature engineering, served as a real-time REST API with FastAPI."
+      "title": "Multilingual Text Classification Project",
+      "keywords": "project multilingual text classification DataRace MSIM XLM-RoBERTa TF-IDF NLP Azerbaijani Russian English",
+      "text": "Project: Multilingual Text Classification for the DataRace / MSIM competition. Developed an ensemble approach combining TF-IDF and XLM-RoBERTa for Azerbaijani, Russian, and English text classification. Achieved an approximately 0.9166 public leaderboard score."
     },
     {
-      "title": "Employee Churn Və House Prices Layihəsi",
-      "keywords": "project churn random forest house prices lasso regression scikit-learn",
-      "text": "Project - Employee Churn Prediction & California House Prices: Random Forest model for churn with 98% accuracy (97% recall at risk); Lasso regression for house price analysis identifying median income as primary driver."
+      "title": "Fraud Detection API Project",
+      "keywords": "project fraud detection XGBoost machine learning FastAPI REST API recall AUC feature engineering",
+      "text": "Project: Fraud Detection API. Developed an XGBoost-based fraud detection model using feature engineering and machine learning. The reported model results included an AUC score of 0.998 and recall of approximately 96%. Integrated the model into a real-time REST API using FastAPI."
     },
     {
-      "title": "Gmail AI Summarizer Telegram Bot Layihəsi",
-      "keywords": "project gmail summarizer telegram bot gemini api automation task scheduler",
-      "text": "Project - Gmail AI Summarizer & Telegram Bot: Python automation agent using Google Gemini API, Telegram Bot API, and Windows Task Scheduler to summarize unread Gmail messages every 3 hours."
+      "title": "Employee Churn and House Price Prediction Projects",
+      "keywords": "project employee churn prediction Random Forest AUC accuracy California housing prices Lasso regression machine learning",
+      "text": "Projects: Employee Churn Prediction and California House Price Analysis. Employee Churn Prediction: Developed a machine learning classification model using Random Forest, achieving an AUC-ROC of approximately 0.959 and accuracy of approximately 89%. California House Price Analysis: Applied Lasso Regression to analyze housing prices and identify important predictors, including median income."
     },
     {
-      "title": "İş Təcrübəsi - AIESEC Azerbaijan",
-      "keywords": "experience aiesec in azerbaijan global internships kpi leadership",
-      "text": "Experience - Local Head of Global Internships at AIESEC in Azerbaijan (Feb 2026 - May 2026): Led a team of 5, tracked KPIs to optimize internship conversion funnel, solved application-to-realization bottlenecks with data-backed decisions."
+      "title": "Gmail AI Summarizer and Telegram Bot",
+      "keywords": "project Gmail AI summarizer Telegram bot Python Gemini API automation Windows Task Scheduler email summarization",
+      "text": "Project: Gmail AI Summarizer and Telegram Bot. Developed a Python-based automation workflow using Google Gemini API and Telegram Bot API to summarize unread Gmail messages. Used Windows Task Scheduler to automate periodic execution every three hours."
     },
     {
-      "title": "İş Təcrübəsi - AIESEC Poland",
-      "keywords": "experience aiesec in poland finance operations remote sql python audit",
-      "text": "Experience - Finance Operations Analyst (Remote) at AIESEC in Poland (Sep 2025 - Feb 2026): Analyzed spending across Local Committees, created SQL and Python reporting workflows to eliminate manual data entry, audited and consolidated monthly financial reports."
+      "title": "AI-Powered Portfolio Assistant - In Development",
+      "keywords": "project portfolio chatbot RAG FastAPI NVIDIA embeddings Supabase PostgreSQL pgvector GitHub semantic search",
+      "text": "Project: AI-Powered Portfolio Assistant. Currently developing a Retrieval-Augmented Generation chatbot that answers questions about professional background, education, skills, and projects using structured profile information and GitHub project documentation. Planned architecture includes FastAPI backend, NVIDIA embedding models, Supabase PostgreSQL with pgvector, semantic retrieval, and an LLM-powered response generation layer. The project is currently under development."
     }
   ]
 }

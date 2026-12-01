@@ -4,9 +4,7 @@ from supabase import create_client, Client
 
 
 def get_supabase_client() -> Client:
-    """
-    Connect to Supabase using backend environment variables.
-    """
+    """Connect to Supabase using backend environment variables."""
 
     supabase_url = os.getenv("SUPABASE_URL")
     supabase_key = os.getenv("SUPABASE_SECRET_KEY")
@@ -21,9 +19,7 @@ def get_supabase_client() -> Client:
 
 
 def test_supabase_connection():
-    """
-    Test whether the backend can access the documents table.
-    """
+    """Test access to the documents table."""
 
     client = get_supabase_client()
 
@@ -39,3 +35,49 @@ def test_supabase_connection():
         "table": "documents",
         "rows": result.count
     }
+
+
+def insert_document(
+    source_id: str,
+    chunk_index: int,
+    content: str,
+    embedding: list[float],
+    metadata: dict
+):
+    """Insert one embedded document chunk."""
+
+    client = get_supabase_client()
+
+    result = client.table("documents").upsert(
+        {
+            "source_id": source_id,
+            "chunk_index": chunk_index,
+            "content": content,
+            "embedding": embedding,
+            "metadata": metadata
+        },
+        on_conflict="source_id,chunk_index"
+    ).execute()
+
+    return result.data
+
+
+def search_documents(
+    query_embedding: list[float],
+    match_count: int = 5,
+    filter: dict | None = None
+):
+    """Retrieve the most relevant document chunks."""
+
+    client = get_supabase_client()
+
+    result = client.rpc(
+        "match_document",
+        {
+            "query_embedding": query_embedding,
+            "match_count": match_count,
+            "filter": filter or {}
+        }
+    ).execute()
+
+    return result.data

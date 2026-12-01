@@ -62,21 +62,18 @@ def chat(req: ChatRequest):
             sources = ev.get("sources", [])
     return {"answer": answer, "sources": sources}
 
-
-# Diaqnostika: yalnız Render-də DEBUG_TOKEN təyin etsən və ?token=... göndərsən işləyir
+# Diaqnostika: yalnız Render-də DEBUG_TOKEN təyin edilsə işləyir
 @app.get("/debug")
 def debug(token: str = ""):
     expected = os.getenv("DEBUG_TOKEN")
     if not expected or token != expected:
         raise HTTPException(status_code=404)
-    docs, _, _ = rag.current_index()
+
     return {
+        "status": "ok",
         "provider": rag.PROVIDER,
         "model_in_use": rag.MODEL,
-        "candidates": rag.CANDIDATES,
-        "dead_models": sorted(rag.DEAD),
-        "discovery": rag.DISCOVERY,
-        "documents_total": len(docs),
-        "github_documents": len(rag._gh["docs"]),
+        "embedding_model": rag.EMBEDDING_MODEL,
+        "embedding_dimensions": rag.EMBEDDING_DIMENSIONS,
         "last_error": rag.LAST_ERROR,
     }
