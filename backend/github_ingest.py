@@ -1,4 +1,5 @@
 
+import hashlib
 import json
 import os
 import re
@@ -12,20 +13,20 @@ from supabase_db import get_supabase_client
 
 
 # ==========================================
-# ENVIRONMENT
+# ENVIRONMENT & CONFIGURATION
 # ==========================================
 
 load_dotenv()
 
+GITHUB_USERNAME = os.getenv(
+    "GITHUB_USERNAME",
+    "ruslancabbarov"
+)
 
-# ==========================================
-# CONFIGURATION
-# ==========================================
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 
-GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "ruslancabbarov")
 GITHUB_API = "https://api.github.com"
 
-# OpenAI embeddings
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 
@@ -52,6 +53,8 @@ ALLOWED_EXTENSIONS = (
     ".md",
 )
 
+SUPABASE_BATCH_SIZE = 100
+
 
 # ==========================================
 # GITHUB API
@@ -63,10 +66,13 @@ def github_get(url: str, raw: bool = False):
         "User-Agent": "Portfolio-RAG-Assistant",
         "Accept": (
             "application/vnd.github.raw+json"
-            if raw else
-            "application/vnd.github+json"
+            if raw
+            else "application/vnd.github+json"
         )
     }
+
+    if GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
 
     request = Request(url, headers=headers)
 
@@ -88,7 +94,8 @@ def get_repositories():
 
         url = (
             f"{GITHUB_API}/users/{GITHUB_USERNAME}/repos"
-            f"?per_page=100&page={page}&type=owner&sort=updated"
+            f"?per_page=100&page={page}"
+            f"&type=owner&sort=updated"
         )
 
         batch = github_get(url)
@@ -97,7 +104,8 @@ def get_repositories():
             break
 
         repositories.extend(
-            repo for repo in batch
+            repo
+            for repo in batch
             if not repo.get("private", True)
         )
 
@@ -118,9 +126,8 @@ def get_repository_tree(repo: dict):
     result = github_get(url)
 
     if result.get("truncated"):
-        print(
-            "Warning: GitHub tree is truncated:",
-            repo["full_name"]
+        raise RuntimeError(
+            f"GitHub tree is truncated: {repo['full_name']}"
         )
 
     return result.get("tree", []), branch
@@ -135,7 +142,7 @@ def download_repository_file(
     encoded_path = quote(path, safe="/")
 
     url = (
-        f"https://raw.githubusercontent.com/"
+        "https://raw.githubusercontent.com/"
         f"{repo_name}/{quote(branch, safe='')}/{encoded_path}"
     )
 
@@ -186,16 +193,12 @@ def split_into_chunks(
             while len(remaining) > max_chars:
 
                 split_position = remaining.rfind(
-                    "\n",
-                    0,
-                    max_chars
+                    "\n", 0, max_chars
                 )
 
                 if split_position < max_chars // 2:
                     split_position = remaining.rfind(
-                        " ",
-                        0,
-                        max_chars
+                        " ", 0, max_chars
                     )
 
                 if split_position < max_chars // 2:
@@ -214,7 +217,8 @@ def split_into_chunks(
 
         candidate = (
             current + "\n\n" + paragraph
-            if current else paragraph
+            if current
+            else paragraph
         )
 
         if len(candidate) <= max_chars:
@@ -241,12 +245,6 @@ def split_into_chunks(
 # ==========================================
 
 def extract_notebook_text(notebook_json: str) -> str:
-    """
-    Extract Markdown, code and text outputs
-    from a Jupyter Notebook.
-
-    Empty notebook files are safely skipped.
-    """
 
     if not notebook_json or not notebook_json.strip():
         print("Empty notebook detected. Skipping.")
@@ -295,7 +293,8 @@ def extract_notebook_text(notebook_json: str) -> str:
         if cell_type == "markdown":
 
             extracted.append(
-                f"MARKDOWN CELL {index}:\n{source[:MAX_CELL_CHARS]}"
+                f"MARKDOWN CELL {index}:\n"
+                f"{source[:MAX_CELL_CHARS]}"
             )
 
         elif cell_type == "code":
@@ -439,7 +438,7 @@ def get_embedding_client():
 
     if not api_key:
         raise RuntimeError(
-            "OPENAI_API_KEY is missing from environment variables."
+            "OPENAI_API_KEY is missing."
         )
 
     return OpenAI(
@@ -449,7 +448,10 @@ def get_embedding_client():
     )
 
 
-def create_embedding(client: OpenAI, text: str):
+def create_embedding(
+    client: OpenAI,
+    text: str
+):
 
     response = client.embeddings.create(
         model=EMBEDDING_MODEL,
@@ -472,13 +474,6 @@ def create_embedding_safely(
     client: OpenAI,
     text: str
 ):
-    """
-    Creates an OpenAI embedding with retries.
-
-    Returns:
-        embeddings: list of (text, embedding)
-        failed: whether embedding failed
-    """
 
     text = clean_text(text)
 
@@ -503,17 +498,16 @@ def create_embedding_safely(
                 delay = RETRY_DELAY * (attempt + 1)
 
                 print(
-                    f"OpenAI embedding error "
+                    f"Embedding error "
                     f"({attempt + 1}/{MAX_RETRIES}): {error}"
                 )
 
-                print(f"Retrying in {delay} seconds...")
                 time.sleep(delay)
 
             else:
 
                 print(
-                    f"OpenAI embedding failed after "
+                    f"Embedding failed after "
                     f"{MAX_RETRIES} attempts: {error}"
                 )
 
@@ -549,42 +543,36 @@ def create_repository_documents(repo: dict):
 
         print(f"Reading: {path}")
 
-        try:
+        raw_content = download_repository_file(
+            repo_name,
+            branch,
+            path
+        )
 
-            raw_content = download_repository_file(
-                repo_name,
-                branch,
-                path
+        if not raw_content or not raw_content.strip():
+            print(f"Empty file: {path}")
+            continue
+
+        if path.lower().endswith(".ipynb"):
+
+            extracted = extract_notebook_text(raw_content)
+            document_type = "notebook"
+
+        else:
+
+            extracted = clean_text(raw_content)
+
+            document_type = (
+                "readme"
+                if path.lower().split("/")[-1].startswith("readme")
+                else "markdown"
             )
 
-            if not raw_content or not raw_content.strip():
-                print(
-                    f"Empty file detected. Skipping: {path}"
-                )
-                continue
+        if not extracted:
+            print(f"No readable text: {path}")
+            continue
 
-            if path.lower().endswith(".ipynb"):
-
-                extracted = extract_notebook_text(raw_content)
-                document_type = "notebook"
-
-            else:
-
-                extracted = clean_text(raw_content)
-
-                document_type = (
-                    "readme"
-                    if path.lower().split("/")[-1].startswith("readme")
-                    else "markdown"
-                )
-
-            if not extracted:
-                print(
-                    f"No readable text. Skipping: {path}"
-                )
-                continue
-
-            document_text = f"""
+        document_text = f"""
 Project: {repo_name}
 
 Description: {description}
@@ -604,220 +592,473 @@ Content:
 {extracted}
 """.strip()
 
-            documents.append(
-                {
-                    "path": path,
-                    "type": document_type,
-                    "text": document_text,
-                    "title": f"{repo_name} - {path}"
-                }
-            )
-
-        except Exception as error:
-
-            print(
-                f"File processing failed: {path}: {error}"
-            )
-
-            raise
+        documents.append({
+            "path": path,
+            "type": document_type,
+            "text": document_text,
+            "title": f"{repo_name} - {path}"
+        })
 
     return documents, repo_url, language, topics
 
 
 # ==========================================
-# SUPABASE INGESTION
+# HASHING & SUPABASE HELPERS
+# ==========================================
+
+def calculate_hash(text: str) -> str:
+
+    return hashlib.sha256(
+        text.encode("utf-8")
+    ).hexdigest()
+
+
+def get_existing_chunks(
+    supabase,
+    source_id: str
+):
+
+    result = (
+        supabase.table("documents")
+        .select("chunk_index,content_hash")
+        .eq("source_id", source_id)
+        .order("chunk_index")
+        .execute()
+    )
+
+    return {
+        row["chunk_index"]: row.get("content_hash")
+        for row in (result.data or [])
+    }
+
+
+def delete_source(
+    supabase,
+    source_id: str
+):
+
+    (
+        supabase.table("documents")
+        .delete()
+        .eq("source_id", source_id)
+        .execute()
+    )
+
+
+def get_repository_source_ids(
+    supabase,
+    repo_name: str
+):
+
+    prefix = f"github:{repo_name}:"
+    source_ids = set()
+    offset = 0
+    page_size = 500
+
+    while True:
+
+        result = (
+            supabase.table("documents")
+            .select("source_id")
+            .like("source_id", prefix + "%")
+            .range(offset, offset + page_size - 1)
+            .execute()
+        )
+
+        rows = result.data or []
+
+        for row in rows:
+            source_ids.add(row["source_id"])
+
+        if len(rows) < page_size:
+            break
+
+        offset += page_size
+
+    return source_ids
+
+
+def get_all_github_rows(supabase):
+
+    rows = []
+    offset = 0
+    page_size = 500
+
+    while True:
+
+        result = (
+            supabase.table("documents")
+            .select("source_id,metadata")
+            .like("source_id", "github:%")
+            .range(offset, offset + page_size - 1)
+            .execute()
+        )
+
+        batch = result.data or []
+        rows.extend(batch)
+
+        if len(batch) < page_size:
+            break
+
+        offset += page_size
+
+    return rows
+
+
+def repository_from_source_id(source_id: str):
+
+    if not source_id.startswith("github:"):
+        return None
+
+    parts = source_id.split(":", 2)
+
+    if len(parts) < 2:
+        return None
+
+    repository = parts[1]
+
+    if "/" not in repository:
+        return None
+
+    return repository
+
+
+def delete_repository(
+    supabase,
+    repo_name: str
+):
+
+    # Remove legacy repository-level source.
+    delete_source(
+        supabase,
+        f"github:{repo_name}"
+    )
+
+    # Remove all file-level sources.
+    source_ids = get_repository_source_ids(
+        supabase,
+        repo_name
+    )
+
+    for source_id in source_ids:
+        delete_source(supabase, source_id)
+
+
+# ==========================================
+# INCREMENTAL FILE SYNCHRONIZATION
+# ==========================================
+
+def sync_file(
+    supabase,
+    embedding_client,
+    repo: dict,
+    document: dict,
+    repo_url: str,
+    language: str,
+    topics: list
+):
+
+    repo_name = repo["full_name"]
+    path = document["path"]
+
+    # Independent source ID for every file.
+    source_id = f"github:{repo_name}:{path}"
+
+    chunks = split_into_chunks(document["text"])
+
+    prepared_chunks = []
+
+    for index, chunk in enumerate(chunks):
+
+        content = (
+            f"GitHub Project: {repo_name}\n"
+            f"File: {path}\n"
+            f"Content:\n{chunk}"
+        )
+
+        prepared_chunks.append({
+            "index": index,
+            "content": content,
+            "hash": calculate_hash(content)
+        })
+
+    existing = get_existing_chunks(
+        supabase,
+        source_id
+    )
+
+    # Skip unchanged chunks.
+    if (
+        len(existing) == len(prepared_chunks)
+        and all(
+            existing.get(item["index"]) == item["hash"]
+            for item in prepared_chunks
+        )
+    ):
+
+        print(f"UNCHANGED: {path}")
+        return source_id
+
+    print(f"NEW OR CHANGED: {path}")
+
+    rows_to_save = []
+
+    # Generate all embeddings before writing this file.
+    for item in prepared_chunks:
+
+        embedding_results, failed = create_embedding_safely(
+            embedding_client,
+            item["content"]
+        )
+
+        if failed or not embedding_results:
+            raise RuntimeError(
+                f"Embedding failed: {repo_name}/{path}"
+            )
+
+        _, vector = embedding_results[0]
+
+        metadata = {
+            "source": "github",
+            "title": document["title"],
+            "repository": repo_name,
+            "repository_url": repo_url,
+            "file_path": path,
+            "document_type": document["type"],
+            "language": language,
+            "topics": topics,
+            "embedding_provider": "openai",
+            "embedding_model": EMBEDDING_MODEL
+        }
+
+        rows_to_save.append({
+            "source_id": source_id,
+            "chunk_index": item["index"],
+            "content": item["content"],
+            "content_hash": item["hash"],
+            "embedding": vector,
+            "metadata": metadata
+        })
+
+    # Write in batches.
+    for start in range(0, len(rows_to_save), SUPABASE_BATCH_SIZE):
+
+        batch = rows_to_save[
+            start:start + SUPABASE_BATCH_SIZE
+        ]
+
+        (
+            supabase.table("documents")
+            .upsert(
+                batch,
+                on_conflict="source_id,chunk_index"
+            )
+            .execute()
+        )
+
+    # Delete obsolete trailing chunks only after successful upsert.
+    (
+        supabase.table("documents")
+        .delete()
+        .eq("source_id", source_id)
+        .gte("chunk_index", len(rows_to_save))
+        .execute()
+    )
+
+    print(
+        f"UPDATED: {path} "
+        f"({len(rows_to_save)} chunks)"
+    )
+
+    return source_id
+
+
+# ==========================================
+# REPOSITORY SYNCHRONIZATION
+# ==========================================
+
+def sync_repository(
+    supabase,
+    embedding_client,
+    repo: dict
+):
+
+    repo_name = repo["full_name"]
+    legacy_source_id = f"github:{repo_name}"
+
+    documents, repo_url, language, topics = (
+        create_repository_documents(repo)
+    )
+
+    desired_source_ids = set()
+
+    print(f"Files discovered: {len(documents)}")
+
+    # Process every discovered file.
+    for document in documents:
+
+        source_id = sync_file(
+            supabase,
+            embedding_client,
+            repo,
+            document,
+            repo_url,
+            language,
+            topics
+        )
+
+        desired_source_ids.add(source_id)
+
+    # All discovered files were processed successfully.
+    # Now remove files that no longer exist on GitHub.
+    existing_sources = get_repository_source_ids(
+        supabase,
+        repo_name
+    )
+
+    for old_source_id in existing_sources:
+
+        if old_source_id not in desired_source_ids:
+
+            print(f"DELETED FILE: {old_source_id}")
+
+            delete_source(
+                supabase,
+                old_source_id
+            )
+
+    # Remove records from the previous repository-level
+    # ingestion format after successful migration.
+    delete_source(
+        supabase,
+        legacy_source_id
+    )
+
+    print(f"Repository synchronized: {repo_name}")
+
+
+# ==========================================
+# MAIN SYNCHRONIZATION
 # ==========================================
 
 def main():
 
-    print("=" * 55)
-    print("GITHUB NOTEBOOK + README RAG INGESTION")
-    print("Embedding provider: OpenAI")
+    print("=" * 60)
+    print("GITHUB INCREMENTAL RAG SYNCHRONIZATION")
+    print(f"GitHub user: {GITHUB_USERNAME}")
     print(f"Embedding model: {EMBEDDING_MODEL}")
-    print(f"Embedding dimensions: {EMBEDDING_DIMENSIONS}")
-    print("=" * 55)
+    print("=" * 60)
 
-    print("\nFetching GitHub repositories...")
+    print("\nFetching public repositories...")
 
     repositories = get_repositories()
 
-    print(f"Repositories found: {len(repositories)}")
-
+    # Never perform deletion if GitHub returned no repositories.
     if not repositories:
-        print("No public repositories found. Nothing to ingest.")
-        return
+        raise RuntimeError(
+            "No repositories returned. "
+            "Global cleanup cancelled for safety."
+        )
+
+    print(f"Repositories found: {len(repositories)}")
 
     embedding_client = get_embedding_client()
     supabase = get_supabase_client()
 
-    total_chunks = 0
-    failed_chunks = 0
-    processed_repositories = 0
+    active_repositories = {
+        repo["full_name"]
+        for repo in repositories
+    }
+
+    failed_repositories = []
 
     for repo in repositories:
 
         repo_name = repo["full_name"]
-        source_id = f"github:{repo_name}"
 
-        print("\n" + "=" * 55)
-        print(f"Processing repository: {repo_name}")
-        print("=" * 55)
+        print("\n" + "=" * 60)
+        print(f"SYNCING: {repo_name}")
+        print("=" * 60)
 
         try:
 
-            documents, repo_url, language, topics = (
-                create_repository_documents(repo)
+            sync_repository(
+                supabase,
+                embedding_client,
+                repo
             )
 
         except Exception as error:
 
-            failed_chunks += 1
+            failed_repositories.append(repo_name)
 
             print(
-                f"Repository download failed: {error}"
+                f"ERROR syncing {repo_name}: {error}"
             )
 
             print(
-                "Existing database records preserved."
+                "Existing repository records preserved "
+                "where possible."
             )
 
-            continue
+    # Global cleanup only when every active repository
+    # was processed successfully.
+    if not failed_repositories:
 
-        if not documents:
+        print("\nChecking for deleted repositories...")
 
-            print(
-                "No documents found. Existing records preserved."
+        existing_rows = get_all_github_rows(supabase)
+
+        existing_repositories = set()
+
+        for row in existing_rows:
+
+            metadata = row.get("metadata") or {}
+
+            repo_name = (
+                metadata.get("repository")
+                or repository_from_source_id(
+                    row["source_id"]
+                )
             )
 
-            continue
+            if repo_name:
+                existing_repositories.add(repo_name)
 
-        successful_chunk_index = 0
-        repository_failed = False
-
-        for document in documents:
-
-            chunks = split_into_chunks(document["text"])
-
-            for chunk_index, chunk in enumerate(chunks):
-
-                content = (
-                    f"GitHub Project: {repo_name}\n"
-                    f"File: {document['path']}\n"
-                    f"Content:\n{chunk}"
-                )
-
-                embedding_results, embedding_failed = (
-                    create_embedding_safely(
-                        embedding_client,
-                        content
-                    )
-                )
-
-                if embedding_failed:
-                    failed_chunks += 1
-                    repository_failed = True
-
-                if not embedding_results:
-
-                    print(
-                        f"Failed to embed: "
-                        f"{document['path']} "
-                        f"(chunk {chunk_index})"
-                    )
-
-                    continue
-
-                for processed_text, embedding in embedding_results:
-
-                    current_index = successful_chunk_index
-
-                    metadata = {
-                        "source": "github",
-                        "title": document["title"],
-                        "repository": repo_name,
-                        "repository_url": repo_url,
-                        "file_path": document["path"],
-                        "document_type": document["type"],
-                        "language": language,
-                        "topics": topics,
-                        "embedding_provider": "openai",
-                        "embedding_model": EMBEDDING_MODEL
-                    }
-
-                    try:
-
-                        supabase.table("documents").upsert(
-                            {
-                                "source_id": source_id,
-                                "chunk_index": current_index,
-                                "content": processed_text,
-                                "embedding": embedding,
-                                "metadata": metadata
-                            },
-                            on_conflict="source_id,chunk_index"
-                        ).execute()
-
-                        successful_chunk_index += 1
-                        total_chunks += 1
-
-                    except Exception as error:
-
-                        failed_chunks += 1
-                        repository_failed = True
-
-                        print(
-                            f"Supabase insert failed: "
-                            f"{document['path']}: {error}"
-                        )
-
-        # Delete outdated chunks only if the repository
-        # was processed completely without errors.
-        if not repository_failed:
-
-            try:
-
-                (
-                    supabase.table("documents")
-                    .delete()
-                    .eq("source_id", source_id)
-                    .gte(
-                        "chunk_index",
-                        successful_chunk_index
-                    )
-                    .execute()
-                )
-
-            except Exception as error:
-
-                failed_chunks += 1
-
-                print(
-                    f"Old chunk cleanup failed: {error}"
-                )
-
-        else:
-
-            print(
-                "WARNING: Some chunks failed. "
-                "Old records were preserved."
-            )
-
-        processed_repositories += 1
-
-        print(
-            f"Successfully indexed: "
-            f"{successful_chunk_index} chunks"
+        deleted_repositories = (
+            existing_repositories - active_repositories
         )
 
-    print("\n" + "=" * 55)
-    print("GITHUB INGESTION COMPLETED")
-    print("=" * 55)
+        for deleted_repo in sorted(deleted_repositories):
 
+            print(
+                f"DELETED REPOSITORY: {deleted_repo}"
+            )
+
+            delete_repository(
+                supabase,
+                deleted_repo
+            )
+
+    else:
+
+        print(
+            "\nGlobal cleanup skipped because "
+            "some repositories failed."
+        )
+
+    print("\n" + "=" * 60)
+    print("SYNCHRONIZATION COMPLETED")
     print(f"Repositories found: {len(repositories)}")
-    print(f"Repositories processed: {processed_repositories}")
-    print(f"Successful chunks: {total_chunks}")
-    print(f"Failed chunks: {failed_chunks}")
-    print("=" * 55)
+    print(f"Failed repositories: {len(failed_repositories)}")
+    print("=" * 60)
+
+    if failed_repositories:
+
+        raise RuntimeError(
+            "Some repositories failed: "
+            + ", ".join(failed_repositories)
+        )
 
 
 if __name__ == "__main__":
