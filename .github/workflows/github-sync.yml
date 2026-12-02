@@ -1,3 +1,4 @@
+
 name: GitHub Projects and RAG Sync
 
 on:
@@ -5,6 +6,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: github-rag-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -32,4 +37,5 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           GITHUB_USERNAME: ruslancabbarov
           GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: "false"
         run: python github_ingest.py
