@@ -1,6 +1,10 @@
 
 import os
+
+from dotenv import load_dotenv
 from supabase import create_client, Client
+
+load_dotenv()
 
 
 def get_supabase_client() -> Client:
@@ -81,3 +85,35 @@ def search_documents(
     ).execute()
 
     return result.data
+
+
+def list_documents(
+    page_size: int = 500,
+    max_rows: int = 10000
+):
+    """Fetch document metadata using safe pagination."""
+
+    if page_size < 1 or max_rows < 1:
+        raise ValueError("Pagination limits must be positive.")
+
+    client = get_supabase_client()
+    documents = []
+
+    for offset in range(0, max_rows, page_size):
+        end = min(offset + page_size, max_rows) - 1
+
+        result = (
+            client.table("documents")
+            .select("source_id, chunk_index, metadata")
+            .order("id")
+            .range(offset, end)
+            .execute()
+        )
+
+        batch = result.data or []
+        documents.extend(batch)
+
+        if len(batch) < (end - offset + 1):
+            break
+
+    return documents

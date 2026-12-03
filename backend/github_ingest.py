@@ -55,6 +55,25 @@ ALLOWED_EXTENSIONS = (
 
 SUPABASE_BATCH_SIZE = 100
 
+# ==========================================
+# SAFE TEST MODE
+# ==========================================
+
+DRY_RUN = (
+    os.getenv("DRY_RUN", "true").strip().lower()
+    in ("true", "1", "yes", "on")
+)
+
+SYNC_STATS = {
+    "repositories": 0,
+    "files_discovered": 0,
+    "unchanged_files": 0,
+    "new_or_changed_files": 0,
+    "chunks_to_embed": 0,
+    "stale_file_sources": 0,
+    "deleted_repositories": 0,
+}
+
 
 # ==========================================
 # GITHUB API
@@ -637,6 +656,12 @@ def delete_source(
     source_id: str
 ):
 
+    if DRY_RUN:
+        print(
+            f"[DRY RUN] Would delete source: {source_id}"
+        )
+        return
+
     (
         supabase.table("documents")
         .delete()
@@ -723,10 +748,17 @@ def repository_from_source_id(source_id: str):
     return repository
 
 
+
 def delete_repository(
     supabase,
     repo_name: str
 ):
+
+    if DRY_RUN:
+        print(
+            f"[DRY RUN] Would delete repository: {repo_name}"
+        )
+        return
 
     # Remove legacy repository-level source.
     delete_source(
@@ -742,6 +774,7 @@ def delete_repository(
 
     for source_id in source_ids:
         delete_source(supabase, source_id)
+
 
 
 # ==========================================
@@ -761,7 +794,6 @@ def sync_file(
     repo_name = repo["full_name"]
     path = document["path"]
 
-    # Independent source ID for every file.
     source_id = f"github:{repo_name}:{path}"
 
     chunks = split_into_chunks(document["text"])
@@ -787,7 +819,7 @@ def sync_file(
         source_id
     )
 
-    # Skip unchanged chunks.
+    # Skip unchanged files.
     if (
         len(existing) == len(prepared_chunks)
         and all(
@@ -797,13 +829,34 @@ def sync_file(
     ):
 
         print(f"UNCHANGED: {path}")
+        SYNC_STATS["unchanged_files"] += 1
+
         return source_id
 
     print(f"NEW OR CHANGED: {path}")
 
+    SYNC_STATS["new_or_changed_files"] += 1
+    SYNC_STATS["chunks_to_embed"] += len(prepared_chunks)
+
+    # ======================================
+    # DRY RUN: NO EMBEDDINGS, NO WRITES
+    # ======================================
+
+    if DRY_RUN:
+
+        print(
+            f"[DRY RUN] Would generate embeddings for "
+            f"{len(prepared_chunks)} chunks: {path}"
+        )
+
+        return source_id
+
+    # ======================================
+    # REAL SYNCHRONIZATION
+    # ======================================
+
     rows_to_save = []
 
-    # Generate all embeddings before writing this file.
     for item in prepared_chunks:
 
         embedding_results, failed = create_embedding_safely(
@@ -840,7 +893,7 @@ def sync_file(
             "metadata": metadata
         })
 
-    # Write in batches.
+    # Upsert new chunks.
     for start in range(0, len(rows_to_save), SUPABASE_BATCH_SIZE):
 
         batch = rows_to_save[
@@ -856,7 +909,7 @@ def sync_file(
             .execute()
         )
 
-    # Delete obsolete trailing chunks only after successful upsert.
+    # Remove obsolete trailing chunks.
     (
         supabase.table("documents")
         .delete()
@@ -894,7 +947,9 @@ def sync_repository(
 
     print(f"Files discovered: {len(documents)}")
 
-    # Process every discovered file.
+    SYNC_STATS["files_discovered"] += len(documents)
+
+    # Process discovered files.
     for document in documents:
 
         source_id = sync_file(
@@ -909,8 +964,7 @@ def sync_repository(
 
         desired_source_ids.add(source_id)
 
-    # All discovered files were processed successfully.
-    # Now remove files that no longer exist on GitHub.
+    # Check files that no longer exist on GitHub.
     existing_sources = get_repository_source_ids(
         supabase,
         repo_name
@@ -922,17 +976,24 @@ def sync_repository(
 
             print(f"DELETED FILE: {old_source_id}")
 
+            SYNC_STATS["stale_file_sources"] += 1
+
             delete_source(
                 supabase,
                 old_source_id
             )
 
-    # Remove records from the previous repository-level
-    # ingestion format after successful migration.
-    delete_source(
-        supabase,
-        legacy_source_id
-    )
+    # Remove old repository-level source.
+    if DRY_RUN:
+        print(
+            f"[DRY RUN] Would check/remove legacy source: "
+            f"{legacy_source_id}"
+        )
+    else:
+        delete_source(
+            supabase,
+            legacy_source_id
+        )
 
     print(f"Repository synchronized: {repo_name}")
 
@@ -947,23 +1008,39 @@ def main():
     print("GITHUB INCREMENTAL RAG SYNCHRONIZATION")
     print(f"GitHub user: {GITHUB_USERNAME}")
     print(f"Embedding model: {EMBEDDING_MODEL}")
+    print(f"DRY RUN: {DRY_RUN}")
     print("=" * 60)
+
+    if DRY_RUN:
+        print(
+            "\nSAFE TEST MODE ENABLED."
+            "\nNo OpenAI embeddings will be generated."
+            "\nNo Supabase records will be written or deleted."
+        )
 
     print("\nFetching public repositories...")
 
     repositories = get_repositories()
 
-    # Never perform deletion if GitHub returned no repositories.
+    # Never perform cleanup if GitHub returned no repositories.
     if not repositories:
         raise RuntimeError(
             "No repositories returned. "
             "Global cleanup cancelled for safety."
         )
 
+    SYNC_STATS["repositories"] = len(repositories)
+
     print(f"Repositories found: {len(repositories)}")
 
-    embedding_client = get_embedding_client()
+    # Supabase is needed for read-only comparison in dry-run.
     supabase = get_supabase_client()
+
+    # OpenAI client is created only in real synchronization.
+    embedding_client = None
+
+    if not DRY_RUN:
+        embedding_client = get_embedding_client()
 
     active_repositories = {
         repo["full_name"]
@@ -997,12 +1074,14 @@ def main():
             )
 
             print(
-                "Existing repository records preserved "
-                "where possible."
+                "Repository cleanup will be skipped "
+                "if any repository fails."
             )
 
-    # Global cleanup only when every active repository
-    # was processed successfully.
+    # ======================================
+    # GLOBAL REPOSITORY CLEANUP
+    # ======================================
+
     if not failed_repositories:
 
         print("\nChecking for deleted repositories...")
@@ -1035,6 +1114,8 @@ def main():
                 f"DELETED REPOSITORY: {deleted_repo}"
             )
 
+            SYNC_STATS["deleted_repositories"] += 1
+
             delete_repository(
                 supabase,
                 deleted_repo
@@ -1047,11 +1128,64 @@ def main():
             "some repositories failed."
         )
 
+    # ======================================
+    # FINAL REPORT
+    # ======================================
+
     print("\n" + "=" * 60)
-    print("SYNCHRONIZATION COMPLETED")
-    print(f"Repositories found: {len(repositories)}")
-    print(f"Failed repositories: {len(failed_repositories)}")
+    print("SYNCHRONIZATION REPORT")
     print("=" * 60)
+
+    print(
+        f"Repositories found: "
+        f"{SYNC_STATS['repositories']}"
+    )
+
+    print(
+        f"Documentation files discovered: "
+        f"{SYNC_STATS['files_discovered']}"
+    )
+
+    print(
+        f"Unchanged files: "
+        f"{SYNC_STATS['unchanged_files']}"
+    )
+
+    print(
+        f"New or changed files: "
+        f"{SYNC_STATS['new_or_changed_files']}"
+    )
+
+    print(
+        f"Chunks requiring embeddings: "
+        f"{SYNC_STATS['chunks_to_embed']}"
+    )
+
+    print(
+        f"Stale file sources: "
+        f"{SYNC_STATS['stale_file_sources']}"
+    )
+
+    print(
+        f"Deleted repositories: "
+        f"{SYNC_STATS['deleted_repositories']}"
+    )
+
+    print(
+        f"Failed repositories: "
+        f"{len(failed_repositories)}"
+    )
+
+    print("=" * 60)
+
+    if DRY_RUN:
+        print(
+            "\nDRY RUN COMPLETED."
+            "\nNo database changes were made."
+            "\nNo embedding API calls were made."
+        )
+    else:
+        print("\nLIVE SYNCHRONIZATION COMPLETED.")
 
     if failed_repositories:
 

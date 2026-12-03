@@ -10,7 +10,16 @@ import rag
 
 app = FastAPI(title="Ruslan Portfolio RAG API")
 
-origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+
+origins.extend([
+    "http://localhost:5500",
+    "http://127.0.0.1:5500"
+])
 
 app.add_middleware(
     CORSMiddleware,

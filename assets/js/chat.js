@@ -1,4 +1,8 @@
-const BACKEND_URL = "https://portfolio-1uj6.onrender.com";
+const BACKEND_URL =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+        ? "http://127.0.0.1:8000"
+        : "https://portfolio-1uj6.onrender.com";
 
 const chatHistory = [];
 let chatBusy = false;
