@@ -1,15 +1,21 @@
-const BACKEND_URL =
+const LOCAL_BACKEND_URL =
     window.location.hostname === "localhost" ||
     window.location.hostname === "127.0.0.1"
-        ? "http://127.0.0.1:8000"
-        : "https://portfolio-1uj6.onrender.com";
+        ? "http://127.0.0.1:8787"
+        : "";
+const BACKEND_URL = (
+    LOCAL_BACKEND_URL ||
+    window.CHAT_API_BASE_URL ||
+    ""
+).replace(/\/+$/, "");
 
 const chatHistory = [];
 let chatBusy = false;
 let lastPing = 0;
 
-/* ---------- Wake the free Render server before the visitor needs it ---------- */
+/* ---------- Check backend availability ---------- */
 function pingServer() {
+    if (!BACKEND_URL) return;
     if (Date.now() - lastPing < 8 * 60 * 1000) return;
     lastPing = Date.now();
     fetch(BACKEND_URL + "/", { cache: "no-store" }).catch(() => {});
@@ -73,6 +79,7 @@ function askChip(text) {
 
 /* ---------- Sending ---------- */
 async function streamAnswer(text, bubble) {
+    if (!BACKEND_URL) throw new Error("Chat API URL is not configured.");
     const res = await fetch(`${BACKEND_URL}/api/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -109,6 +116,7 @@ async function streamAnswer(text, bubble) {
 }
 
 async function plainAnswer(text) {
+    if (!BACKEND_URL) throw new Error("Chat API URL is not configured.");
     const res = await fetch(`${BACKEND_URL}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
