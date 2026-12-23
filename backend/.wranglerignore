@@ -1,0 +1,5 @@
+.venv/
+.venv-workers/
+venv/
+.wrangler/
+migration-backup-2026-12-23/
