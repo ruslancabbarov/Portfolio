@@ -90,6 +90,28 @@ async function streamAnswer(text, bubble) {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "", full = "", sources = [];
+    let completed = false;
+
+    function processLine(line) {
+        line = line.trim();
+        if (!line) return;
+        let ev;
+        try {
+            ev = JSON.parse(line);
+        } catch (e) {
+            throw new Error("Server sent an invalid streaming response.");
+        }
+        if (ev.t) {
+            if (!full) bubble.className = BUBBLE.bot;
+            full += ev.t;
+            bubble.innerText = full;
+            scrollChat();
+        }
+        if (ev.done) {
+            completed = true;
+            sources = ev.sources || [];
+        }
+    }
 
     while (true) {
         const { value, done } = await reader.read();
@@ -98,33 +120,17 @@ async function streamAnswer(text, bubble) {
 
         let nl;
         while ((nl = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, nl).trim();
+            const line = buf.slice(0, nl);
             buf = buf.slice(nl + 1);
-            if (!line) continue;
-            let ev;
-            try { ev = JSON.parse(line); } catch (e) { continue; }
-            if (ev.t) {
-                if (!full) bubble.className = BUBBLE.bot;   // first token: switch from "loading" look
-                full += ev.t;
-                bubble.innerText = full;
-                scrollChat();
-            }
-            if (ev.done) sources = ev.sources || [];
+            processLine(line);
         }
     }
+    buf += decoder.decode();
+    if (buf.trim()) processLine(buf);
+    if (!completed) {
+        throw new Error("The chat stream ended before completion.");
+    }
     return { answer: full, sources };
-}
-
-async function plainAnswer(text) {
-    if (!BACKEND_URL) throw new Error("Chat API URL is not configured.");
-    const res = await fetch(`${BACKEND_URL}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history: chatHistory.slice(-6) })
-    });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    return { answer: data.answer || "", sources: data.sources || [] };
 }
 
 async function sendMessage() {
@@ -146,13 +152,7 @@ async function sendMessage() {
     }, 5000);
 
     try {
-        let result;
-        try {
-            result = await streamAnswer(text, bubble);
-        } catch (streamError) {
-            if (bubble.className !== BUBBLE.loading) throw streamError;   // already showing text
-            result = await plainAnswer(text);                             // fallback without streaming
-        }
+        const result = await streamAnswer(text, bubble);
 
         const answer = result.answer.trim() || "Məlumat tapılmadı.";
         bubble.className = BUBBLE.bot;
